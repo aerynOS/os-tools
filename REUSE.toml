@@ -10,3 +10,8 @@ version = 1
 path = ["Cargo.lock", "funding.json", "test/**/*.stone"]
 SPDX-FileCopyrightText = "aerynOS Developers"
 SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = ["boulder.gif", "moss.gif"]
+SPDX-FileCopyrightText = "aerynOS Developers"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
