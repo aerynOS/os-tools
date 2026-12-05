@@ -18,9 +18,13 @@ This repository focuses on two tools:
 
 This approach allows `moss` to efficiently keep all package contents for many transactions and allows users to rollback to earlier transactions without disproportionately taking up storage space for full system images.
 
+![moss_demo](moss.gif)
+
 ### boulder
 
 `boulder` is the native aerynOS builder tooling to turn upstream software into native aerynOS `.stone `packages via strongly defined YAML recipes. It uses rootless Linux containers to isolate package builds from the host system. `boulder` automatically populates recipes with as much metadata as it can in order to simplify the overall packaging process, freeing packagers up to focus on the remaining packaging work that cannot be trivially automated away.
+
+![boulder](boulder.gif)
 
 ### `.stone`
 
