@@ -363,6 +363,11 @@ fn strip(bucket: &BucketMut<'_>, info: &PathInfo) -> Result<(), BoxError> {
     // The BB address map is only needed in the split debug file; keeping it in
     // the runtime ELF inflates libraries by ~8 bytes per basic block.
     command.arg("--remove-section=.llvm_bb_addr_map");
+    // Pseudo-probe sections are non-alloc. `--strip-all` drops them from
+    // executables, but `-g --strip-unneeded` keeps them in libraries; they
+    // are only read from the -dbginfo stone at profile time.
+    command.arg("--remove-section=.pseudo_probe_desc");
+    command.arg("--remove-section=.pseudo_probe");
 
     if is_executable {
         command.arg(&info.path);
