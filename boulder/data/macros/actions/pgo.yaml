@@ -18,6 +18,55 @@ actions:
             rm %(pgo_dir)/combined.profdata
             llvm-profdata merge --failure-mode=all -output=%(pgo_dir)/combined.profdata %(pgo_dir)/ir.profdata %(pgo_dir)/CS/default*.profraw
 
+    - csspgo_setup:
+        description: |
+            Add -fpseudo-probe-for-profiling to CFLAGS/CXXFLAGS and, when a
+            *.csspgo profile exists in %(sourcedir), -fprofile-sample-use to
+            CFLAGS/CXXFLAGS and -Cprofile-sample-use to RUSTFLAGS; call before
+            configure in setup:, and in build: too for cargo. A low profile
+            match rate only warns. A Rust build needs our patched rustc for the
+            -C aeryn-hack-* option. Refuses non-clang toolchains.
+        example: |
+            setup: |
+                %csspgo_setup
+            build: |
+                %csspgo_setup
+                # (cargo builds mostly)
+        command: |
+            case "%(compiler_c)" in
+                *clang*) ;;
+                *)
+                    echo "csspgo_setup: LLVM toolchain required, got '%(compiler_c)'" >&2
+                    exit 1
+                    ;;
+            esac
+            CFLAGS="${CFLAGS:-} -fpseudo-probe-for-profiling"; export CFLAGS
+            CXXFLAGS="${CXXFLAGS:-} -fpseudo-probe-for-profiling"; export CXXFLAGS
+            RUSTFLAGS="${RUSTFLAGS:-} -C aeryn-hack-pseudo-probe-for-profiling"; export RUSTFLAGS
+            _csspgo_matches=()
+            for _f in "%(sourcedir)"/*.csspgo; do
+                [ -f "${_f}" ] && _csspgo_matches+=("${_f}")
+            done
+            # More than one profile is an error
+            if [ "${#_csspgo_matches[@]}" -gt 1 ]; then
+                echo "csspgo_setup: multiple *.csspgo profiles in %(sourcedir):" >&2
+                for _f in "${_csspgo_matches[@]}"; do
+                    echo "  ${_f}" >&2
+                done
+                echo "csspgo_setup: keep one and remove the others from %(sourcedir)" >&2
+                exit 1
+            fi
+            if [ "${#_csspgo_matches[@]}" -eq 1 ]; then
+                _csspgo_profile="${_csspgo_matches[0]}"
+                # Warn (never fail) when little of the sample profile matched.
+                _csspgo_coverage=60
+                CFLAGS="${CFLAGS} -fprofile-sample-use=${_csspgo_profile} -mllvm -sample-profile-check-record-coverage=${_csspgo_coverage} -mllvm -sample-profile-check-sample-coverage=${_csspgo_coverage} -mllvm -salvage-stale-profile"; export CFLAGS
+                CXXFLAGS="${CXXFLAGS} -fprofile-sample-use=${_csspgo_profile} -mllvm -sample-profile-check-record-coverage=${_csspgo_coverage} -mllvm -sample-profile-check-sample-coverage=${_csspgo_coverage} -mllvm -salvage-stale-profile"; export CXXFLAGS
+                RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-sample-use=${_csspgo_profile} -Cllvm-args=-sample-profile-check-record-coverage=${_csspgo_coverage} -Cllvm-args=-sample-profile-check-sample-coverage=${_csspgo_coverage} -Cllvm-args=-salvage-stale-profile"; export RUSTFLAGS
+                echo "csspgo_setup: consuming sample profile ${_csspgo_profile}"
+            fi
+            unset _csspgo_matches _f
+
     - bolt_instr:
         description: Instrument file with llvm-bolt
         command: |
