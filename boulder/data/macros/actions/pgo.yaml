@@ -21,11 +21,14 @@ actions:
     - csspgo_setup:
         description: |
             Add -fpseudo-probe-for-profiling to CFLAGS/CXXFLAGS and, when a
-            *.csspgo profile exists in %(sourcedir), -fprofile-sample-use to
-            CFLAGS/CXXFLAGS and -Cprofile-sample-use to RUSTFLAGS; call before
-            configure in setup:, and in build: too for cargo. A low profile
-            match rate only warns. A Rust build needs our patched rustc for the
-            -C aeryn-hack-* option. Refuses non-clang toolchains.
+            *.csspgo profile is in %(sourcedir), -fprofile-sample-use to
+            CFLAGS/CXXFLAGS/LDFLAGS and -Cprofile-sample-use to RUSTFLAGS.
+            Call it before configure in setup:, and again in build: for cargo.
+
+            A low match rate only warns and more than one profile is an error.
+            Rust needs our patched rustc for the -C aeryn-hack-* option, and a
+            non-clang toolchain is refused. Drop any workload: key - probes
+            and IR-PGO cannot coexist.
         example: |
             setup: |
                 %csspgo_setup
@@ -63,6 +66,7 @@ actions:
                 CFLAGS="${CFLAGS} -fprofile-sample-use=${_csspgo_profile} -mllvm -sample-profile-check-record-coverage=${_csspgo_coverage} -mllvm -sample-profile-check-sample-coverage=${_csspgo_coverage} -mllvm -salvage-stale-profile"; export CFLAGS
                 CXXFLAGS="${CXXFLAGS} -fprofile-sample-use=${_csspgo_profile} -mllvm -sample-profile-check-record-coverage=${_csspgo_coverage} -mllvm -sample-profile-check-sample-coverage=${_csspgo_coverage} -mllvm -salvage-stale-profile"; export CXXFLAGS
                 RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-sample-use=${_csspgo_profile} -Cllvm-args=-sample-profile-check-record-coverage=${_csspgo_coverage} -Cllvm-args=-sample-profile-check-sample-coverage=${_csspgo_coverage} -Cllvm-args=-salvage-stale-profile"; export RUSTFLAGS
+                LDFLAGS="${LDFLAGS:-} -fprofile-sample-use=${_csspgo_profile}"; export LDFLAGS
                 echo "csspgo_setup: consuming sample profile ${_csspgo_profile}"
             fi
             unset _csspgo_matches _f
