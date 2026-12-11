@@ -186,6 +186,7 @@ defaultTuningGroups :
     - base
     - bindnow
     - build-id
+    - build-path
     - compress-debug
     - control-flow
     - debug
@@ -246,6 +247,10 @@ tuning              :
     # Toggle build-id
     - build-id:
         enabled: build-id
+
+    # Remove build paths from debug info
+    - build-path:
+        enabled: build-path
 
     # Toggle debug-info-for-profiling
     - sample-profiling:
@@ -460,7 +465,6 @@ flags               :
         ld        : "-Wl,-O2,--gc-sections"
         d         : "-release -Hkeep-all-bodies -relocation-model=pic -wi"
         rust      : "-C strip=none"
-        go        : "-trimpath"
 
     - omit-frame-pointer:
         c         : "-fomit-frame-pointer -momit-leaf-frame-pointer"
@@ -650,6 +654,17 @@ flags               :
     - build-id:
         ld        : "-Wl,--build-id=sha1"
         rust      : "-C link-args=-Wl,--build-id=sha1"
+
+    # Remove build paths from debuginfo (ON)
+    - build-path:
+        c         : "-ffile-prefix-map=%(workdir)=. -ffile-prefix-map=%(sourcedir)=."
+        cxx       : "-ffile-prefix-map=%(workdir)=. -ffile-prefix-map=%(sourcedir)=."
+        d         : "-fdebug-prefix-map=%(workdir)=. -fdebug-prefix-map=%(sourcedir)=."
+        rust      : "--remap-path-prefix=%(workdir)=. --remap-path-prefix=%(sourcedir)=."
+        go        : "-trimpath"
+        # Flang doesn't support this yet, but gfortran does
+        gnu:
+            f: "-ffile-prefix-map=%(workdir)=. -ffile-prefix-map=%(sourcedir)=."
 
     # Compress debug symbols with Zstd (ON)
     - compress-debug-zstd:
