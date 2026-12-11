@@ -17,6 +17,7 @@ use xxhash_rust::xxh3::xxh3_64;
 
 use tui::{MultiProgress, ProgressBar, ProgressStyle, Styled};
 
+use crate::installation::Mutability;
 use crate::{
     Installation,
     db::meta,
@@ -391,16 +392,30 @@ fn cache_dir(identifier: &str, repo: &Repository, installation: &Installation) -
     installation.repo_path(hash)
 }
 
-/// Open the meta db file, ensuring it's
-/// directory exists
+/// Open the meta db file, ensuring it's directory exists
+///
+/// For a read-only installation, the db is opened as it is. A repository
+/// that hasn't been fetched yet has no db & no packages, so an empty :memory:
+/// database can stand-in for it.
 fn open_meta_db(identifier: &str, repo: &Repository, installation: &Installation) -> Result<meta::Database, Error> {
     let dir = cache_dir(identifier, repo, installation);
+    let path = dir.join("db");
 
-    fs::create_dir_all(&dir).map_err(Error::CreateDir)?;
+    if installation.read_write() && !dir.exists() {
+        fs::create_dir_all(&dir).map_err(Error::CreateDir)?;
+    }
 
-    let db = meta::Database::new(dir.join("db").to_str().unwrap_or_default())?;
-
-    Ok(db)
+    // TODO: Super hacky, we shouldn't allow returning a DB that doesn't exist, but
+    // this is a larger refactor to change how uninitialized repos are modeled
+    // and handled that should happen in a follow up unit of work.
+    if installation.read_only() && !path.exists() {
+        Ok(meta::Database::new(":memory:", Mutability::ReadWrite)?)
+    } else {
+        Ok(meta::Database::new(
+            path.to_str().unwrap_or_default(),
+            installation.mutability,
+        )?)
+    }
 }
 
 fn load_cached_index_uri(

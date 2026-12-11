@@ -12,7 +12,8 @@ use rusqlite::Rows;
 use rusqlite::limits::Limit::SQLITE_LIMIT_VARIABLE_NUMBER;
 use rusqlite::types::{ToSqlOutput, Type, Value, ValueRef};
 
-use crate::db::{Connection, migrations::Migrations};
+use crate::db::{Connection, migrations::Migrations, open_with_mutability};
+use crate::installation::Mutability;
 use crate::package::{self, Meta};
 use crate::{Dependency, Provider};
 
@@ -39,13 +40,9 @@ pub struct Database {
 }
 
 impl Database {
-    pub fn new(url: &str) -> Result<Self, Error> {
-        let mut conn = rusqlite::Connection::open(url)?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        rusqlite::vtab::array::load_module(&conn)?;
-        MIGRATIONS.migrate(&mut conn, MIGRATIONS.latest())?;
+    pub fn new(url: &str, mutability: Mutability) -> Result<Self, Error> {
         Ok(Database {
-            conn: Connection::new(conn),
+            conn: open_with_mutability(url, mutability, &MIGRATIONS)?,
         })
     }
 
@@ -345,13 +342,13 @@ mod test {
 
     #[test]
     fn creates_in_memory_db_connection() -> Result<(), Error> {
-        Database::new(":memory:").map(|_| ())
+        Database::new(":memory:", Mutability::ReadWrite).map(|_| ())
     }
 
     #[test]
     fn db_wipes_all_entries() -> Result<(), Error> {
         let entries = all_entries().take(10).collect::<Vec<_>>();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(entries.clone())?;
 
         assert!(!db.query(Filter::All)?.is_empty());
@@ -507,7 +504,7 @@ mod test {
     fn db_adds_one_entry() -> Result<(), Error> {
         let (expected_id, mut expected_meta) = all_entries().next().unwrap();
         expected_meta.licenses.sort(); // FIXME: See db_gets_meta_of_package_id().
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.add(expected_id.clone(), expected_meta.clone())?;
 
         let entries = db.query(Filter::All)?;
@@ -517,7 +514,7 @@ mod test {
 
     #[test]
     fn db_adds_multiple_entries() -> Result<(), Error> {
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(all_entries().take((NUM_ENTRIES / 2) as usize).collect())?;
 
         let mut entries = db.query(Filter::All)?;
@@ -544,7 +541,7 @@ mod test {
             })
             .sorted_by(|(id1, _), (id2, _)| id1.cmp(id2))
             .collect::<Vec<_>>();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(all_entries.clone())?;
 
         db.remove(&all_entries.last().unwrap().0)?;
@@ -565,7 +562,7 @@ mod test {
             })
             .sorted_by(|(id1, _), (id2, _)| id1.cmp(id2))
             .collect::<Vec<_>>();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(all_entries.clone())?;
 
         db.batch_remove(&all_entries.iter().take(5).map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
@@ -578,7 +575,7 @@ mod test {
 
     fn create_db() -> Result<Database, Error> {
         let entries = all_entries().collect::<Vec<_>>();
-        let db = Database::new(":memory:").unwrap();
+        let db = Database::new(":memory:", Mutability::ReadWrite).unwrap();
         db.batch_add(entries).unwrap();
         Ok(db)
     }

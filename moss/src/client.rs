@@ -106,9 +106,18 @@ impl ClientBuilder {
         }
 
         let config = config::Manager::system(&self.installation.root, "moss");
-        let install_db = db::meta::Database::new(self.installation.db_path("install").to_str().unwrap_or_default())?;
-        let state_db = db::state::Database::new(self.installation.db_path("state").to_str().unwrap_or_default())?;
-        let layout_db = db::layout::Database::new(self.installation.db_path("layout").to_str().unwrap_or_default())?;
+        let install_db = db::meta::Database::new(
+            self.installation.db_path("install").to_str().unwrap_or_default(),
+            self.installation.mutability,
+        )?;
+        let state_db = db::state::Database::new(
+            self.installation.db_path("state").to_str().unwrap_or_default(),
+            self.installation.mutability,
+        )?;
+        let layout_db = db::layout::Database::new(
+            self.installation.db_path("layout").to_str().unwrap_or_default(),
+            self.installation.mutability,
+        )?;
 
         let repositories = if let Some(repos) = self.repositories {
             repository::Manager::with_explicit(&self.client_name, repos, self.installation.clone())?
@@ -912,10 +921,12 @@ impl Client {
 
     #[cfg(any(test, feature = "testing"))]
     pub fn mocked(installation: Installation, registry: Registry) -> Result<Client, Error> {
+        use crate::installation::Mutability;
+
         let config = config::Manager::system(&installation.root, "moss");
-        let install_db = db::meta::Database::new(":memory:")?;
-        let state_db = db::state::Database::new(":memory:")?;
-        let layout_db = db::layout::Database::new(":memory:")?;
+        let install_db = db::meta::Database::new(":memory:", Mutability::ReadWrite)?;
+        let state_db = db::state::Database::new(":memory:", Mutability::ReadWrite)?;
+        let layout_db = db::layout::Database::new(":memory:", Mutability::ReadWrite)?;
 
         let repositories = repository::Manager::with_config_manager(config.clone(), installation.clone())?;
 

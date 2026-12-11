@@ -9,9 +9,8 @@ use indoc::indoc;
 use itertools::Itertools;
 use rusqlite::{Row, limits::Limit::SQLITE_LIMIT_VARIABLE_NUMBER, types::ToSqlOutput, types::Value, types::ValueRef};
 
-use crate::db::Connection;
-use crate::db::Error;
-use crate::db::migrations::Migrations;
+use crate::db::{Connection, Error, migrations::Migrations, open_with_mutability};
+use crate::installation::Mutability;
 use crate::state::{Id, Kind, Selection, State};
 
 mod types;
@@ -25,13 +24,9 @@ pub struct Database {
 }
 
 impl Database {
-    pub fn new(url: &str) -> Result<Self, Error> {
-        let mut conn = rusqlite::Connection::open(url)?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        rusqlite::vtab::array::load_module(&conn)?;
-        MIGRATIONS.migrate(&mut conn, MIGRATIONS.latest())?;
+    pub fn new(url: &str, mutability: Mutability) -> Result<Self, Error> {
         Ok(Database {
-            conn: Connection::new(conn),
+            conn: open_with_mutability(url, mutability, &MIGRATIONS)?,
         })
     }
 
@@ -141,7 +136,7 @@ mod test {
 
     #[test]
     fn creates_in_memory_db_connection() -> Result<(), Error> {
-        Database::new(":memory:").map(|_| ())
+        Database::new(":memory:", Mutability::ReadWrite).map(|_| ())
     }
 
     #[test]
@@ -181,7 +176,7 @@ mod test {
     fn db_adds_one_state() -> Result<(), Error> {
         let expected_state = all_entries().nth(NUM_STATES as usize / 3).unwrap();
 
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.add(
             &expected_state.selections,
             expected_state.summary.as_deref(),
@@ -200,7 +195,7 @@ mod test {
     fn db_adds_multiple_states() -> Result<(), Error> {
         let expected_states = || all_entries().take(10);
 
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         for entry in expected_states() {
             db.add(
                 &entry.selections,
@@ -220,7 +215,7 @@ mod test {
         const SAMPLE_SIZE: usize = 10;
         let expected_states = || all_entries().take(SAMPLE_SIZE);
 
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         for entry in expected_states() {
             db.add(
                 &entry.selections,
@@ -245,7 +240,7 @@ mod test {
         const DELETE_COUNT: usize = SAMPLE_SIZE / 2;
         let expected_states = || all_entries().take(SAMPLE_SIZE);
 
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         for entry in expected_states() {
             db.add(
                 &entry.selections,
@@ -281,7 +276,7 @@ mod test {
     }
 
     fn create_db() -> Result<Database, Error> {
-        let db = Database::new(":memory:").unwrap();
+        let db = Database::new(":memory:", Mutability::ReadWrite).unwrap();
         for state in all_entries() {
             db.add(
                 &state.selections,

@@ -6,7 +6,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use rusqlite::OpenFlags;
 use thiserror::Error;
+
+use self::migrations::Migrations;
+use crate::installation::Mutability;
 
 pub mod layout;
 pub mod meta;
@@ -36,6 +40,34 @@ impl fmt::Debug for Connection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Connection").finish()
     }
+}
+
+/// Opens a database with the provided [`Mutability`].
+///
+/// If `read-write`, the database will be created if it doesn't
+/// exist and `migrations` will be run.
+///
+/// If `read-only`, the database will only open if it already
+/// exists in read-only mode. No migrations will be run.
+fn open_with_mutability(url: &str, mutability: Mutability, migrations: &Migrations) -> Result<Connection, Error> {
+    let (flags, migrate) = match mutability {
+        Mutability::ReadOnly => (
+            // no mutex & open uri are `default` flags we need to add back in
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI,
+            false,
+        ),
+        Mutability::ReadWrite => (OpenFlags::default(), true),
+    };
+
+    let mut conn = rusqlite::Connection::open_with_flags(url, flags)?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    rusqlite::vtab::array::load_module(&conn)?;
+
+    if migrate {
+        migrations.migrate(&mut conn, migrations.latest())?;
+    }
+
+    Ok(Connection::new(conn))
 }
 
 #[derive(Debug, Error)]
