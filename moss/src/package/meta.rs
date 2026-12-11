@@ -7,6 +7,7 @@ use astr::AStr;
 use derive_more::{Debug, Display, From, Into};
 use stone::{StonePayloadMetaPrimitive, StonePayloadMetaRecord, StonePayloadMetaTag};
 use thiserror::Error;
+use url::Url;
 
 use crate::{Dependency, Provider, dependency};
 
@@ -218,6 +219,22 @@ impl Meta {
             self.name.0, self.version_identifier, self.source_release, self.architecture
         )
         .into())
+    }
+
+    /// If [`Meta::uri`] is set, it is joined w/ the supplied `base_uri` and
+    /// returned with the updated [`Meta`].
+    ///
+    /// Index files record package uris as a relative path from the index file
+    /// to the package's binary file. The index uri must be supplied as a base
+    /// uri to fully resolve a package uri to the actual binary file.
+    pub fn with_base_uri(self, base_uri: &Url) -> Self {
+        Self {
+            uri: self
+                .uri
+                .and_then(|relative| base_uri.join(&relative).ok())
+                .map(|uri| uri.to_string()),
+            ..self
+        }
     }
 }
 
