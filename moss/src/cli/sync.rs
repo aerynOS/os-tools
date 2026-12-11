@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use moss::{Installation, client::Client, environment, runtime};
+use moss::{Installation, client::Client, environment, event, runtime};
 use tracing::instrument;
 
 pub use moss::client::Error;
@@ -52,8 +52,8 @@ pub struct Command {
 
 impl Command {
     #[instrument(skip_all)]
-    pub fn handle(self, global: Global, installation: Installation) -> Result<(), Error> {
-        let mut client_builder = Client::builder(environment::NAME, installation);
+    pub fn handle(self, global: Global, installation: Installation, events: &event::Publisher) -> Result<(), Error> {
+        let mut client_builder = Client::builder(environment::NAME, installation).events(events.clone());
 
         if let Some(path) = self.import {
             client_builder = client_builder.system_model_path(path);

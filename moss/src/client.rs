@@ -38,7 +38,7 @@ use self::verify::verify;
 use crate::{
     Installation, Package, Provider, Registry, Signal, State, SystemModel,
     client::fetch::fetch,
-    db, environment, fstree, installation, package,
+    db, environment, event, fstree, installation, package,
     registry::plugin::{self, Plugin},
     repository, runtime, signal,
     state::{self, Selection},
@@ -70,9 +70,18 @@ pub struct ClientBuilder {
     repositories: Option<repository::Map>,
     system_model_path: Option<PathBuf>,
     blit_root: Option<PathBuf>,
+    events: event::Publisher,
 }
 
 impl ClientBuilder {
+    /// Set where to report [`Event`](crate::Event)s about what the client is doing
+    ///
+    /// Without this, events are dropped and the client reports nothing.
+    pub fn events(mut self, events: event::Publisher) -> ClientBuilder {
+        self.events = events;
+        self
+    }
+
     /// Set the repositories
     pub fn repositories(mut self, repositories: repository::Map) -> ClientBuilder {
         self.repositories = Some(repositories);
@@ -129,6 +138,7 @@ impl ClientBuilder {
             state_db,
             layout_db,
             scope: Scope::Stateful,
+            events: self.events,
         };
 
         if let Some(blit_root) = self.blit_root {
@@ -156,6 +166,8 @@ pub struct Client {
     repositories: repository::Manager,
     /// Operational scope (real systems, ephemeral, etc)
     scope: Scope,
+    /// Where to report what the client is doing
+    events: event::Publisher,
 }
 
 impl Client {
@@ -167,6 +179,7 @@ impl Client {
             repositories: None,
             system_model_path: None,
             blit_root: None,
+            events: event::Publisher::default(),
         }
     }
 
@@ -824,7 +837,8 @@ impl Client {
 
         let fstree = self.vfs(packages)?;
 
-        fstree::native::blit_root(&self.installation, &fstree, &blit_target).map_err(Error::Blit)?;
+        let blit = self.events.blit(event::task::blit::Info { total: fstree.len() });
+        fstree::native::blit_root(&self.installation, &fstree, &blit_target, blit).map_err(Error::Blit)?;
 
         Ok(fstree)
     }
@@ -928,6 +942,7 @@ impl Client {
             state_db,
             layout_db,
             scope: Scope::Stateful,
+            events: event::Publisher::default(),
         })
     }
 }
