@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use log::warn;
+use url::Url;
 
 use crate::{
     Provider, db,
@@ -29,19 +30,7 @@ impl Repository {
         let result = self.active.db.get(id);
 
         match result {
-            Ok(meta) => Some(Package {
-                id: id.clone(),
-                meta: package::Meta {
-                    // TODO: Is there a more type-safe way to do this vs mutation? Can
-                    // a new type help here?
-                    uri: meta
-                        .uri
-                        .and_then(|relative| index_uri.join(&relative).ok())
-                        .map(|url| url.to_string()),
-                    ..meta
-                },
-                flags: package::Flags::new().with_available(),
-            }),
+            Ok(meta) => Some(package_with_base_uri(id.clone(), meta, &index_uri)),
             Err(error) if error.row_not_found() => None,
             Err(error) => {
                 warn!("failed to query repository package: {error}");
@@ -52,6 +41,9 @@ impl Repository {
 
     fn query(&self, flags: package::Flags, filter: db::meta::Filter<'_>) -> Vec<Package> {
         if flags.available || flags == package::Flags::default() {
+            let Some(index_uri) = self.active.index_uri() else {
+                return vec![];
+            };
             // TODO: Error handling
             let packages = match self.active.db.query(filter) {
                 Ok(packages) => packages,
@@ -63,11 +55,7 @@ impl Repository {
 
             packages
                 .into_iter()
-                .map(|(id, meta)| Package {
-                    id,
-                    meta,
-                    flags: package::Flags::new().with_available(),
-                })
+                .map(|(id, meta)| package_with_base_uri(id, meta, &index_uri))
                 .collect()
         } else {
             vec![]
@@ -104,6 +92,14 @@ impl Repository {
         } else {
             vec![]
         }
+    }
+}
+
+fn package_with_base_uri(id: package::Id, meta: package::Meta, base_uri: &Url) -> Package {
+    Package {
+        id,
+        meta: meta.with_base_uri(base_uri),
+        flags: package::Flags::new().with_available(),
     }
 }
 
