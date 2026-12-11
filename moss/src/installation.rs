@@ -120,6 +120,11 @@ impl Installation {
         matches!(self.mutability, Mutability::ReadOnly)
     }
 
+    /// Return true if we have write access
+    pub fn read_write(&self) -> bool {
+        matches!(self.mutability, Mutability::ReadWrite)
+    }
+
     // Helper to form paths
     fn moss_path(&self, path: impl AsRef<Path>) -> PathBuf {
         self.root.join(".moss").join(path)

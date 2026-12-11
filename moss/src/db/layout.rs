@@ -14,8 +14,9 @@ use rusqlite::{
 };
 use stone::StonePayloadLayoutRecord;
 
+use crate::installation::Mutability;
 use crate::{
-    db::{Connection, Error, migrations::Migrations},
+    db::{Connection, Error, migrations::Migrations, open_with_mutability},
     package,
 };
 use types::{Layout, encode_file};
@@ -31,12 +32,9 @@ pub struct Database {
 }
 
 impl Database {
-    pub fn new(url: &str) -> Result<Self, Error> {
-        let mut conn = rusqlite::Connection::open(url)?;
-        rusqlite::vtab::array::load_module(&conn)?;
-        MIGRATIONS.migrate(&mut conn, MIGRATIONS.latest())?;
+    pub fn new(url: &str, mutability: Mutability) -> Result<Self, Error> {
         Ok(Database {
-            conn: Connection::new(conn),
+            conn: open_with_mutability(url, mutability, &MIGRATIONS)?,
         })
     }
 
@@ -182,7 +180,7 @@ mod test {
 
     #[test]
     fn creates_in_memory_db_connection() -> Result<(), Error> {
-        Database::new(":memory:").map(|_| ())
+        Database::new(":memory:", Mutability::ReadWrite).map(|_| ())
     }
 
     #[test]
@@ -230,7 +228,7 @@ mod test {
     #[test]
     fn db_adds_one_entry() -> Result<(), Error> {
         let (expected_id, expected_record) = all_entries().next().unwrap();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.add(&expected_id, &expected_record)?;
         assert_eq!(db.all()?, vec![(expected_id, expected_record)]);
         Ok(())
@@ -240,7 +238,7 @@ mod test {
     fn db_adds_multiple_entries() -> Result<(), Error> {
         let expected_entries = all_entries().take(10).collect::<Vec<_>>();
         let expected_entries_ref = expected_entries.iter().map(|(id, rec)| (id, rec)).collect::<Vec<_>>();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(expected_entries_ref)?;
         assert_eq!(db.all()?, expected_entries);
         Ok(())
@@ -250,7 +248,7 @@ mod test {
     fn db_removes_one_entry() -> Result<(), Error> {
         let entries = all_entries().take(10).collect::<Vec<_>>();
         let entries_ref = entries.iter().map(|(id, rec)| (id, rec)).collect::<Vec<_>>();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(entries_ref)?;
 
         db.remove(&entries.last().unwrap().0)?;
@@ -262,7 +260,7 @@ mod test {
     fn db_removes_multiple_entries() -> Result<(), Error> {
         let entries = all_entries().take(10).collect::<Vec<_>>();
         let entries_ref = entries.iter().map(|(id, rec)| (id, rec)).collect::<Vec<_>>();
-        let db = Database::new(":memory:")?;
+        let db = Database::new(":memory:", Mutability::ReadWrite)?;
         db.batch_add(entries_ref)?;
 
         db.batch_remove(entries.iter().take(5).map(|(id, _)| id))?;
@@ -274,7 +272,7 @@ mod test {
         let entries = all_entries().collect::<Vec<_>>();
         let entries_ref = entries.iter().map(|(id, rec)| (id, rec)).collect::<Vec<_>>();
 
-        let db = Database::new(":memory:").unwrap();
+        let db = Database::new(":memory:", Mutability::ReadWrite).unwrap();
         db.batch_add(entries_ref).unwrap();
         Ok(db)
     }
