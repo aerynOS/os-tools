@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2023 aerynOS Developers
 // SPDX-License-Identifier: MPL-2.0
 
-use log::warn;
+use tracing::warn;
 use url::Url;
 
 use crate::{
@@ -33,7 +33,10 @@ impl Repository {
             Ok(meta) => Some(package_with_base_uri(id.clone(), meta, &index_uri)),
             Err(error) if error.row_not_found() => None,
             Err(error) => {
-                warn!("failed to query repository package: {error}");
+                warn!(
+                    repo = %self.active.id,
+                    "failed to query repository packages: {error}"
+                );
                 None
             }
         }
@@ -42,14 +45,23 @@ impl Repository {
     fn query(&self, flags: package::Flags, filter: db::meta::Filter<'_>) -> Vec<Package> {
         if flags.available || flags == package::Flags::default() {
             let Some(index_uri) = self.active.index_uri() else {
+                warn!(
+                    repo = %self.active.id,
+                    "missing resolved index uri when querying repository"
+                );
                 return vec![];
             };
+
             // TODO: Error handling
             let packages = match self.active.db.query(filter) {
                 Ok(packages) => packages,
+                Err(error) if error.row_not_found() => vec![],
                 Err(error) => {
-                    warn!("failed to query repository packages: {error}");
-                    return vec![];
+                    warn!(
+                        repo = %self.active.id,
+                        "failed to query repository packages: {error}"
+                    );
+                    vec![]
                 }
             };
 
@@ -84,8 +96,12 @@ impl Repository {
             // TODO: Error handling
             match self.active.db.provider_packages(provider) {
                 Ok(packages) => packages,
+                Err(error) if error.row_not_found() => vec![],
                 Err(error) => {
-                    warn!("failed to query repository packages: {error}");
+                    warn!(
+                        repo = %self.active.id,
+                        "failed to query repository packages: {error}"
+                    );
                     vec![]
                 }
             }
