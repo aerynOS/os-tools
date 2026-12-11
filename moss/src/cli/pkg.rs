@@ -6,7 +6,7 @@ use std::{io, path::PathBuf};
 use clap::Parser;
 use info::info;
 use list::list;
-use moss::{Client, Installation, client, dependency::Provider, environment};
+use moss::{Client, Installation, client, dependency::Provider, environment, event};
 use stone::StoneReadError;
 use thiserror::Error;
 use tracing::instrument;
@@ -25,14 +25,14 @@ pub struct Command {
 
 impl Command {
     /// Handles the "package" subcommand.
-    pub fn handle(self, global: Global, installation: Installation) -> Result<(), Error> {
+    pub fn handle(self, global: Global, installation: Installation, events: &event::Publisher) -> Result<(), Error> {
         match self.subcommand {
-            Subcommand::Fetch { output_dir, packages } => fetch(global, output_dir, packages, installation),
-            Subcommand::Add(args) => add(global, args, installation),
+            Subcommand::Fetch { output_dir, packages } => fetch(global, output_dir, packages, installation, events),
+            Subcommand::Add(args) => add(global, args, installation, events),
             Subcommand::Info(args) => info(args, installation),
             Subcommand::List(args) => list(args, installation),
-            Subcommand::Extract { files, output_dir } => extract(files, output_dir),
-            Subcommand::Remove(args) => remove(global, args, installation),
+            Subcommand::Extract { files, output_dir } => extract(files, output_dir, events),
+            Subcommand::Remove(args) => remove(global, args, installation, events),
         }
     }
 }
@@ -170,10 +170,13 @@ fn fetch(
     output_dir: PathBuf,
     providers: Vec<Provider>,
     installation: Installation,
+    events: &event::Publisher,
 ) -> Result<(), Error> {
     let pkgs = providers.iter().map(|prov| prov.to_string()).collect::<Vec<_>>();
 
-    let mut client = Client::new(environment::NAME, installation)?;
+    let mut client = Client::builder(environment::NAME, installation)
+        .events(events.clone())
+        .build()?;
 
     // FIXME: Maybe we want client.fetch to accept Providers?
     // It's already using them internally.
@@ -185,11 +188,13 @@ fn fetch(
 
 /// Handle execution of `moss pkg add`
 #[instrument(skip_all)]
-fn add(global: Global, args: AddArgs, installation: Installation) -> Result<(), Error> {
+fn add(global: Global, args: AddArgs, installation: Installation, events: &event::Publisher) -> Result<(), Error> {
     let pkgs = args.providers.iter().map(|prov| prov.to_string()).collect::<Vec<_>>();
 
     // Grab a client for the root
-    let mut client = Client::new(environment::NAME, installation)?;
+    let mut client = Client::builder(environment::NAME, installation)
+        .events(events.clone())
+        .build()?;
 
     // Make ephemeral if a blit target was provided
     if let Some(blit_target) = args.blit_target {
@@ -206,10 +211,17 @@ fn add(global: Global, args: AddArgs, installation: Installation) -> Result<(), 
 
 /// Handle execution of `moss pkg remove`
 #[instrument(skip_all)]
-fn remove(global: Global, args: RemoveArgs, installation: Installation) -> Result<(), Error> {
+fn remove(
+    global: Global,
+    args: RemoveArgs,
+    installation: Installation,
+    events: &event::Publisher,
+) -> Result<(), Error> {
     let pkgs = args.providers.iter().map(|p| p.to_string()).collect::<Vec<_>>();
 
-    let mut client = Client::new(environment::NAME, installation)?;
+    let mut client = Client::builder(environment::NAME, installation)
+        .events(events.clone())
+        .build()?;
 
     // FIXME: Maybe we want client.remove to accept Providers?
     // It's already using them internally.
@@ -220,8 +232,8 @@ fn remove(global: Global, args: RemoveArgs, installation: Installation) -> Resul
 }
 
 /// Handle execution of `moss pkg extract`
-fn extract(files: Vec<PathBuf>, output_dir: PathBuf) -> Result<(), Error> {
+fn extract(files: Vec<PathBuf>, output_dir: PathBuf, events: &event::Publisher) -> Result<(), Error> {
     let paths_ref = files.iter().collect();
-    client::extract(paths_ref, &output_dir)?;
+    client::extract(paths_ref, &output_dir, events)?;
     Ok(())
 }

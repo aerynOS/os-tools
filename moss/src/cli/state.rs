@@ -14,7 +14,7 @@ use fs_err as fs;
 use moss::{
     Installation, State,
     client::{self, Client, prune},
-    environment, state,
+    environment, event, state,
 };
 use nix::unistd::gethostname;
 use thiserror::Error;
@@ -30,14 +30,14 @@ pub struct Command {
 }
 
 impl Command {
-    pub fn handle(self, global: Global, installation: Installation) -> Result<(), Error> {
+    pub fn handle(self, global: Global, installation: Installation, events: &event::Publisher) -> Result<(), Error> {
         match self.subcommand {
-            Subcommand::Activate(args) => activate(args, installation)?,
+            Subcommand::Activate(args) => activate(args, installation, events)?,
             Subcommand::GetActive => get_active(installation)?,
             Subcommand::List(args) => list(global, args, installation)?,
             Subcommand::Search(args) => search(global, args, installation)?,
             Subcommand::Info { id } => info(id, installation)?,
-            Subcommand::Verify => verify(global, installation)?,
+            Subcommand::Verify => verify(global, installation, events)?,
             Subcommand::Export { id, output } => export(id, output, installation)?,
             Subcommand::Remove(args) => remove(global, args, installation)?,
             Subcommand::BuildVfs => build_vfs(installation)?,
@@ -197,10 +197,12 @@ fn parse_state_list(s: &str) -> Result<RangeInclusive<i32>, String> {
     }
 }
 
-fn activate(args: ActivateArgs, installation: Installation) -> Result<(), Error> {
+fn activate(args: ActivateArgs, installation: Installation, events: &event::Publisher) -> Result<(), Error> {
     let new_id = state::Id::from(args.state);
 
-    let client = Client::new(environment::NAME, installation)?;
+    let client = Client::builder(environment::NAME, installation)
+        .events(events.clone())
+        .build()?;
     let old_id = client.activate_state(new_id, args.skip_triggers, args.skip_boot)?;
 
     println!(
@@ -262,8 +264,10 @@ fn info(id: String, installation: Installation) -> Result<(), Error> {
     Ok(())
 }
 
-fn verify(global: Global, installation: Installation) -> Result<(), Error> {
-    let client = Client::new(environment::NAME, installation)?;
+fn verify(global: Global, installation: Installation, events: &event::Publisher) -> Result<(), Error> {
+    let client = Client::builder(environment::NAME, installation)
+        .events(events.clone())
+        .build()?;
     client.verify(global.confirm == Confirmation::DoNotAsk, global.verbose)?;
 
     Ok(())
