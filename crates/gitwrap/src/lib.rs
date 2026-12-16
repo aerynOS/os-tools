@@ -152,10 +152,23 @@ impl Repository {
             OsStr::new("-C"),
             self.path.as_os_str(),
             OsStr::new("checkout"),
-            OsStr::new("--recurse-submodules"),
             OsStr::new(rev),
         ])
         .await?;
+
+        // Update submodules separately. `git checkout --recurse-submodules`
+        // fails when switching to a commit that adds a new submodule that
+        // was not present in the previously checked out commit.
+        run_git(&[
+            OsStr::new("-C"),
+            self.path.as_os_str(),
+            OsStr::new("submodule"),
+            OsStr::new("update"),
+            OsStr::new("--init"),
+            OsStr::new("--recursive"),
+        ])
+        .await?;
+
         Ok(())
     }
 
