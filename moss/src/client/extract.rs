@@ -9,22 +9,32 @@ use std::{
 use fs_err::{self as fs, File};
 use stone::{StoneDecodedPayload, StoneReadError};
 use thiserror::Error;
-use tui::{ProgressBar, ProgressStyle};
 
 use crate::{
     Installation,
     client::{self, cache::asset_path},
+    event::{
+        self,
+        task::{self, Unit},
+    },
     fstree, installation,
     package::{self, MissingMetaFieldError},
     util,
 };
 
-pub fn extract(stones: Vec<&PathBuf>, output_dir: &Path) -> Result<(), Error> {
+/// Extract the contents of stone files into `output_dir`, one directory per package
+///
+/// Progress is reported to `events`
+pub fn extract(stones: Vec<&PathBuf>, output_dir: &Path, events: &event::Publisher) -> Result<(), Error> {
     let installation = Installation::open(Path::new("."), None)?;
 
     util::ensure_dir_exists(output_dir)?;
 
     let output_dir = output_dir.canonicalize()?;
+
+    let count = stones.len() as u64;
+    let extract_packages = events.extract_packages(task::extract::PackagesInfo { count });
+    let progress = extract_packages.start_progress(Some(count), Unit::Items);
 
     for path in stones {
         let rdr = File::open(path).map_err(Error::IO)?;
@@ -39,7 +49,8 @@ pub fn extract(stones: Vec<&PathBuf>, output_dir: &Path) -> Result<(), Error> {
             .ok_or(Error::MissingMeta)?;
 
         let Some(layouts) = layouts else {
-            println!("{path:?}: No layout records found, skipping.");
+            extract_packages.report_detail(task::extract::PackagesDetail::Skipped { path: path.to_owned() });
+            progress.increment(1);
             continue;
         };
 
@@ -47,7 +58,10 @@ pub fn extract(stones: Vec<&PathBuf>, output_dir: &Path) -> Result<(), Error> {
         let pkg_id = package::Id::from(pkg.id());
         let extraction_root = output_dir.join(pkg_id.to_string());
 
-        println!("Extract: {path:?} -> {extraction_root:?}");
+        let extract_package = extract_packages.extract_package(task::extract::PackageInfo {
+            path: path.to_owned(),
+            root: extraction_root.clone(),
+        });
 
         // Cleanup old extraction root
         util::recreate_dir(&extraction_root)?;
@@ -67,11 +81,6 @@ pub fn extract(stones: Vec<&PathBuf>, output_dir: &Path) -> Result<(), Error> {
                 .truncate(true)
                 .open(&content_path)?;
 
-            let _progress = ProgressBar::new(content.header.plain_size).with_style(
-                ProgressStyle::with_template("|{bar:20.cyan/bue}| {percent}%")
-                    .unwrap()
-                    .progress_chars("■≡=- "),
-            );
             reader.unpack_content(content, &mut content_file)?;
 
             // Extract all indices from the `.stoneContent` into hash-indexed unique files
@@ -115,11 +124,18 @@ pub fn extract(stones: Vec<&PathBuf>, output_dir: &Path) -> Result<(), Error> {
             .collect::<Vec<_>>();
         let vfs = fstree::vfs(records).map_err(Error::BuildVfsTree)?;
 
-        fstree::native::blit_root(&installation, &vfs, &extraction_root.canonicalize()?).map_err(Error::BlitFstree)?;
+        let blit = extract_package.blit(task::blit::Info { total: vfs.len() });
+        fstree::native::blit_root(&installation, &vfs, &extraction_root.canonicalize()?, blit)
+            .map_err(Error::BlitFstree)?;
+
+        extract_package.complete(());
+        progress.increment(1);
     }
 
     // Clean up transient .moss install
     fs::remove_dir_all(installation.root.join(".moss"))?;
+
+    extract_packages.complete(());
 
     Ok(())
 }
